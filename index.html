@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart CPR Glove Dashboard</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: Arial, sans-serif;
+      background: #101827;
+      color: #fff;
+    }
+    header { text-align: center; padding: 16px 10px 24px; }
+    h1 { color: #48d6c5; margin-bottom: 8px; }
+    .muted { color: #aab6c7; }
+    #connection { font-weight: bold; color: #ffd166; }
+    .dashboard {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 16px;
+      max-width: 1000px;
+      margin: auto;
+    }
+    .card, .graph {
+      background: #1d2a3d;
+      padding: 22px;
+      border-radius: 14px;
+    }
+    .card { text-align: center; }
+    .value { font-size: 36px; color: #48d6c5; margin: 14px 0; overflow-wrap: anywhere; }
+    .status { color: #ffd166; font-weight: bold; }
+    .graph { max-width: 1000px; margin: 18px auto; }
+    canvas { display: block; width: 100%; height: 230px; }
+    footer { text-align: center; margin: 24px auto; color: #aab6c7; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>SMART CPR GLOVE</h1>
+    <p class="muted">ESP32-C3 Live Monitoring Dashboard</p>
+    <p id="connection">Connecting to Firebase...</p>
+  </header>
+
+  <main>
+    <section class="dashboard">
+      <article class="card">
+        <h3>Pressure Reading</h3>
+        <div class="value" id="pressure">--</div>
+        <p class="muted">FSR sensor reading</p>
+      </article>
+      <article class="card">
+        <h3>Compression Count</h3>
+        <div class="value" id="count">--</div>
+        <p class="muted">Total compressions</p>
+      </article>
+      <article class="card">
+        <h3>Session Status</h3>
+        <div class="value" id="session">--</div>
+        <p id="status" class="status">Waiting for data</p>
+      </article>
+    </section>
+
+    <section class="graph">
+      <h3>Live Pressure Graph</h3>
+      <canvas id="pressureGraph" width="900" height="230" aria-label="Pressure history graph"></canvas>
+      <p class="muted">Graph updates when new Firebase readings arrive.</p>
+    </section>
+  </main>
+
+  <footer>
+    Smart CPR Glove | Echo Waves<br>
+    Educational prototype only — not a medical device or emergency monitoring service.
+  </footer>
+
+  <script>
+    // Reads the public demo data at /cpr/live.
+    // ESP32 uploads are not configured in this website file.
+    const FIREBASE_URL =
+      "https://smartcprglove-default-rtdb.firebaseio.com/cpr/live.json";
+
+    const pressureHistory = [];
+    const connectionEl = document.getElementById("connection");
+
+    async function getData() {
+      try {
+        const response = await fetch(FIREBASE_URL, { cache: "no-store" });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+
+        const data = await response.json();
+        if (!data) throw new Error("No data found at cpr/live");
+
+        document.getElementById("pressure").textContent =
+          data.pressure ?? "--";
+        document.getElementById("count").textContent =
+          data.count ?? "--";
+        document.getElementById("session").textContent =
+          data.sessionActive === true ? "ACTIVE" :
+          data.sessionActive === false ? "INACTIVE" : "--";
+        document.getElementById("status").textContent =
+          data.status ?? "Status unavailable";
+
+        if (typeof data.pressure === "number") {
+          pressureHistory.push(data.pressure);
+          if (pressureHistory.length > 40) pressureHistory.shift();
+          drawGraph();
+        }
+
+        connectionEl.textContent = "Connected to Firebase";
+        connectionEl.style.color = "#48d6c5";
+      } catch (error) {
+        connectionEl.textContent = "Not connected: " + error.message;
+        connectionEl.style.color = "#ff8b8b";
+      }
+    }
+
+    function drawGraph() {
+      const canvas = document.getElementById("pressureGraph");
+      const ctx = canvas.getContext("2d");
+      const width = canvas.width;
+      const height = canvas.height;
+      ctx.clearRect(0, 0, width, height);
+
+      // Simple grid
+      ctx.strokeStyle = "#40516a";
+      ctx.lineWidth = 1;
+      for (let i = 1; i <= 3; i++) {
+        const y = (height / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+
+      if (pressureHistory.length < 2) return;
+
+      const min = Math.min(0, ...pressureHistory);
+      const max = Math.max(1, ...pressureHistory);
+      ctx.beginPath();
+      ctx.strokeStyle = "#48d6c5";
+      ctx.lineWidth = 3;
+
+      pressureHistory.forEach((value, index) => {
+        const x = index * width / (pressureHistory.length - 1);
+        const y = height - 12 -
+          ((value - min) / (max - min || 1)) * (height - 24);
+        if (index === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    getData();
+    setInterval(getData, 2000);
+  </script>
+</body>
+</html>
